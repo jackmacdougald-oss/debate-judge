@@ -138,6 +138,21 @@
   .timer { font-size: 3rem; font-weight: 700; text-align: center; margin: 10px 0; font-variant-numeric: tabular-nums; }
   .timer.warn { color: var(--status-critical); }
 
+  /* ---- Live scoreboard ---- */
+  .scoreboard { background: var(--surface-1); border: 1px solid var(--border); border-radius: 14px; padding: 14px 16px; margin-bottom: 14px; box-shadow: var(--card-shadow); }
+  .sb-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 10px; }
+  .sb-side { display: flex; align-items: baseline; gap: 8px; min-width: 0; }
+  .sb-side.b { flex-direction: row-reverse; }
+  .sb-name { font-size: 0.82rem; font-weight: 600; color: var(--text-secondary); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 110px; transition: color 0.3s; }
+  .sb-name.leading { color: var(--text-primary); }
+  .sb-score { font-size: 1.5rem; font-weight: 700; font-variant-numeric: tabular-nums; color: var(--text-primary); display: inline-block; }
+  .sb-score.pulse { animation: sbPulse 0.4s ease; }
+  @keyframes sbPulse { 0% { transform: scale(1); } 35% { transform: scale(1.22); } 100% { transform: scale(1); } }
+  .sb-mid { font-size: 0.68rem; color: var(--text-muted); text-transform: uppercase; letter-spacing: 0.05em; flex-shrink: 0; }
+  .sb-meter { height: 10px; border-radius: 999px; background: var(--series-b); overflow: hidden; }
+  .sb-fill { height: 100%; background: var(--series-a); width: 50%; transition: width 0.5s cubic-bezier(.22,.61,.36,1); }
+  .sb-hint { text-align: center; font-size: 0.7rem; color: var(--text-muted); margin-top: 6px; }
+
   .transcript-box {
     background: var(--surface-1);
     border: 1px solid var(--border);
@@ -292,6 +307,22 @@
 
   <div class="timer" id="timer">01:00</div>
 
+  <div class="scoreboard" id="scoreboard">
+    <div class="sb-row">
+      <div class="sb-side a">
+        <span class="sb-name" id="sbNameA">Speaker A</span>
+        <span class="sb-score" id="sbScoreA">0.0</span>
+      </div>
+      <span class="sb-mid">vs</span>
+      <div class="sb-side b">
+        <span class="sb-name" id="sbNameB">Speaker B</span>
+        <span class="sb-score" id="sbScoreB">0.0</span>
+      </div>
+    </div>
+    <div class="sb-meter"><div class="sb-fill" id="sbFillA" style="width:50%"></div></div>
+    <div class="sb-hint">live estimate · updates as they speak</div>
+  </div>
+
   <div class="mic-status" id="micStatus">
     <div class="mic-dot" id="micDot"></div>
     <span id="micStatusText">Listening…</span>
@@ -367,7 +398,9 @@
     recognizing: false,
     finalText: "",
     interimText: "",
-    manualMode: false
+    manualMode: false,
+    lastScoreA: null,
+    lastScoreB: null
   };
 
   var SR = window.SpeechRecognition || window.webkitSpeechRecognition;
@@ -376,6 +409,7 @@
   var el = {};
   ["screen-setup","screen-debate","screen-results","topic","nameA","nameB","rounds","turnLen",
    "apiKey","btnStart","setupWarning","progressText","turnBanner","turnLabel","turnName","timer",
+   "scoreboard","sbNameA","sbScoreA","sbNameB","sbScoreB","sbFillA",
    "micStatus","micDot","micStatusText","transcriptBox","manualInput","btnPause","btnNext",
    "endDebateLink","judgingState","resultsContent","modeTag","winnerName","winnerSub","legendA",
    "legendB","critList","rationale","transcriptLog","btnRestart"
@@ -418,6 +452,10 @@
 
     el.legendA.textContent = state.nameA;
     el.legendB.textContent = state.nameB;
+    el.sbNameA.textContent = state.nameA;
+    el.sbNameB.textContent = state.nameB;
+    state.lastScoreA = null;
+    state.lastScoreB = null;
 
     showScreen("screen-debate");
     startTurn();
@@ -458,6 +496,8 @@
 
     clearInterval(state.timerId);
     state.timerId = setInterval(tick, 1000);
+
+    updateScoreboard();
   }
 
   function tick() {
@@ -493,7 +533,9 @@
             interim += transcriptPiece;
           }
         }
+        state.interimText = interim;
         renderTranscript(interim);
+        updateScoreboard();
       };
 
       rec.onerror = function (e) {
@@ -550,6 +592,11 @@
 
     var text = state.manualMode ? el.manualInput.value.trim() : state.finalText.trim();
     state.turns.push({ speaker: currentSpeaker(), text: text });
+    // clear the in-progress buffers so the score just added isn't double-counted
+    state.finalText = "";
+    state.interimText = "";
+    el.manualInput.value = "";
+    updateScoreboard();
 
     state.currentIndex++;
     if (state.currentIndex >= state.turnOrder.length) {
@@ -560,6 +607,8 @@
   }
 
   el.btnNext.addEventListener("click", endTurn);
+
+  el.manualInput.addEventListener("input", updateScoreboard);
 
   el.btnPause.addEventListener("click", function () {
     state.paused = !state.paused;
@@ -665,19 +714,36 @@
   var FILLER_RE = /\b(um+|uh+|like|you know|sort of|kind of|basically|i mean)\b/gi;
   var EVIDENCE_RE = /\b(because|research|study|studies|data|statistic|percent|%|according to|evidence|example|for instance|source|report|survey|expert)\b/gi;
 
-  function heuristicMetrics(speaker) {
-    var texts = state.turns.filter(function (t) { return t.speaker === speaker; }).map(function (t) { return t.text || ""; });
-    var full = texts.join(" ");
-    var words = full.split(/\s+/).filter(Boolean);
+  function metricsFromText(text) {
+    text = text || "";
+    var words = text.split(/\s+/).filter(Boolean);
     var wordCount = words.length;
     var unique = {};
     words.forEach(function (w) { unique[w.toLowerCase().replace(/[^a-z0-9']/g, "")] = true; });
     var uniqueCount = Object.keys(unique).filter(Boolean).length;
     var vocabRichness = wordCount ? uniqueCount / wordCount : 0;
-    var evidenceHits = (full.match(EVIDENCE_RE) || []).length;
-    var fillerHits = (full.match(FILLER_RE) || []).length;
-    var questionCount = (full.match(/\?/g) || []).length;
+    var evidenceHits = (text.match(EVIDENCE_RE) || []).length;
+    var fillerHits = (text.match(FILLER_RE) || []).length;
+    var questionCount = (text.match(/\?/g) || []).length;
     return { wordCount: wordCount, vocabRichness: vocabRichness, evidenceHits: evidenceHits, fillerHits: fillerHits, questionCount: questionCount };
+  }
+
+  function heuristicMetrics(speaker) {
+    var texts = state.turns.filter(function (t) { return t.speaker === speaker; }).map(function (t) { return t.text || ""; });
+    return metricsFromText(texts.join(" "));
+  }
+
+  function scoreOf(m, maxWords, maxEvidence, maxQ, maxFiller) {
+    var wordsScore = (m.wordCount / maxWords) * 10;
+    var vocabScore = m.vocabRichness * 10;
+    var evidenceScore = (m.evidenceHits / maxEvidence) * 10;
+    var engagementScore = (m.questionCount / maxQ) * 10;
+    var fillerScore = 10 - (m.fillerHits / maxFiller) * 10;
+    return {
+      wordsScore: wordsScore, vocabScore: vocabScore, evidenceScore: evidenceScore,
+      engagementScore: engagementScore, fillerScore: fillerScore,
+      composite: wordsScore * 0.2 + vocabScore * 0.2 + evidenceScore * 0.35 + engagementScore * 0.1 + fillerScore * 0.15
+    };
   }
 
   function judgeHeuristically() {
@@ -687,20 +753,7 @@
     var maxQ = Math.max(a.questionCount, b.questionCount, 1);
     var maxFiller = Math.max(a.fillerHits, b.fillerHits, 1);
 
-    function scoreOf(m) {
-      var wordsScore = (m.wordCount / maxWords) * 10;
-      var vocabScore = m.vocabRichness * 10;
-      var evidenceScore = (m.evidenceHits / maxEvidence) * 10;
-      var engagementScore = (m.questionCount / maxQ) * 10;
-      var fillerScore = 10 - (m.fillerHits / maxFiller) * 10;
-      return {
-        wordsScore: wordsScore, vocabScore: vocabScore, evidenceScore: evidenceScore,
-        engagementScore: engagementScore, fillerScore: fillerScore,
-        composite: wordsScore * 0.2 + vocabScore * 0.2 + evidenceScore * 0.35 + engagementScore * 0.1 + fillerScore * 0.15
-      };
-    }
-
-    var sa = scoreOf(a), sb = scoreOf(b);
+    var sa = scoreOf(a, maxWords, maxEvidence, maxQ, maxFiller), sb = scoreOf(b, maxWords, maxEvidence, maxQ, maxFiller);
 
     var scores = [
       { label: "Speaking volume (words)", a: round1(sa.wordsScore), b: round1(sb.wordsScore), max: 10 },
@@ -734,6 +787,49 @@
   }
 
   function round1(n) { return Math.round(n * 10) / 10; }
+
+  // ---------- Live scoreboard (updates during the match) ----------
+  function computeLiveScores() {
+    var textA = state.turns.filter(function (t) { return t.speaker === "A"; }).map(function (t) { return t.text || ""; }).join(" ");
+    var textB = state.turns.filter(function (t) { return t.speaker === "B"; }).map(function (t) { return t.text || ""; }).join(" ");
+    var inProgress = state.manualMode ? (el.manualInput.value || "") : ((state.finalText || "") + " " + (state.interimText || ""));
+    if (currentSpeaker() === "A") textA += " " + inProgress; else textB += " " + inProgress;
+
+    var a = metricsFromText(textA), b = metricsFromText(textB);
+    var maxWords = Math.max(a.wordCount, b.wordCount, 1);
+    var maxEvidence = Math.max(a.evidenceHits, b.evidenceHits, 1);
+    var maxQ = Math.max(a.questionCount, b.questionCount, 1);
+    var maxFiller = Math.max(a.fillerHits, b.fillerHits, 1);
+    var sa = scoreOf(a, maxWords, maxEvidence, maxQ, maxFiller);
+    var sb = scoreOf(b, maxWords, maxEvidence, maxQ, maxFiller);
+    return { compositeA: sa.composite, compositeB: sb.composite };
+  }
+
+  function pulseEl(node) {
+    node.classList.remove("pulse");
+    void node.offsetWidth; // restart the CSS animation
+    node.classList.add("pulse");
+  }
+
+  function updateScoreboard() {
+    if (!state.turnOrder.length) return;
+    var live = computeLiveScores();
+    var ca = round1(live.compositeA), cb = round1(live.compositeB);
+    var total = live.compositeA + live.compositeB;
+    var pctA = total > 0 ? (live.compositeA / total) * 100 : 50;
+
+    el.sbFillA.style.width = Math.max(4, Math.min(96, pctA)) + "%";
+    el.sbScoreA.textContent = ca.toFixed(1);
+    el.sbScoreB.textContent = cb.toFixed(1);
+
+    if (state.lastScoreA !== null && state.lastScoreA !== ca) pulseEl(el.sbScoreA);
+    if (state.lastScoreB !== null && state.lastScoreB !== cb) pulseEl(el.sbScoreB);
+    state.lastScoreA = ca;
+    state.lastScoreB = cb;
+
+    el.sbNameA.classList.toggle("leading", ca > cb);
+    el.sbNameB.classList.toggle("leading", cb > ca);
+  }
 
   function renderResults(result) {
     el.judgingState.style.display = "none";
