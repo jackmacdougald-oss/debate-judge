@@ -1,0 +1,806 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+<title>Debate Judge</title>
+<style>
+  :root {
+    color-scheme: light;
+    --surface-1:      #fcfcfb;
+    --page:           #f9f9f7;
+    --text-primary:   #0b0b0b;
+    --text-secondary: #52514e;
+    --text-muted:     #898781;
+    --grid:           #e1e0d9;
+    --baseline:       #c3c2b7;
+    --border:         rgba(11,11,11,0.10);
+    --series-a:       #2a78d6; /* blue */
+    --series-b:       #008300; /* green */
+    --status-good:    #0ca30c;
+    --status-warn:    #fab219;
+    --status-critical:#d03b3b;
+    --card-shadow: 0 1px 2px rgba(11,11,11,0.06), 0 4px 16px rgba(11,11,11,0.06);
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:where(:not([data-theme="light"])) {
+      color-scheme: dark;
+      --surface-1:      #1a1a19;
+      --page:           #0d0d0d;
+      --text-primary:   #ffffff;
+      --text-secondary: #c3c2b7;
+      --text-muted:     #898781;
+      --grid:           #2c2c2a;
+      --baseline:       #383835;
+      --border:         rgba(255,255,255,0.10);
+      --series-a:       #3987e5;
+      --series-b:       #008300;
+      --status-good:    #0ca30c;
+      --status-warn:    #fab219;
+      --status-critical:#e66767;
+      --card-shadow: 0 1px 2px rgba(0,0,0,0.3), 0 4px 16px rgba(0,0,0,0.3);
+    }
+  }
+  :root[data-theme="dark"] {
+    color-scheme: dark;
+    --surface-1:      #1a1a19;
+    --page:           #0d0d0d;
+    --text-primary:   #ffffff;
+    --text-secondary: #c3c2b7;
+    --text-muted:     #898781;
+    --grid:           #2c2c2a;
+    --baseline:       #383835;
+    --border:         rgba(255,255,255,0.10);
+    --series-a:       #3987e5;
+    --series-b:       #008300;
+    --status-good:    #0ca30c;
+    --status-warn:    #fab219;
+    --status-critical:#e66767;
+    --card-shadow: 0 1px 2px rgba(0,0,0,0.3), 0 4px 16px rgba(0,0,0,0.3);
+  }
+
+  * { box-sizing: border-box; }
+  html, body { height: 100%; }
+  body {
+    margin: 0;
+    font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
+    background: var(--page);
+    color: var(--text-primary);
+    -webkit-tap-highlight-color: transparent;
+  }
+  .screen { display: none; min-height: 100vh; padding: 20px 16px 40px; max-width: 640px; margin: 0 auto; }
+  .screen.active { display: block; }
+
+  h1 { font-size: 1.5rem; margin: 0 0 4px; }
+  h2 { font-size: 1.1rem; margin: 0 0 12px; }
+  p.sub { color: var(--text-secondary); margin: 0 0 24px; font-size: 0.95rem; }
+
+  .card {
+    background: var(--surface-1);
+    border: 1px solid var(--border);
+    border-radius: 16px;
+    box-shadow: var(--card-shadow);
+    padding: 20px;
+    margin-bottom: 16px;
+  }
+
+  label { display: block; font-size: 0.85rem; color: var(--text-secondary); margin: 14px 0 6px; font-weight: 600; }
+  label:first-child { margin-top: 0; }
+  input[type="text"], input[type="password"], select, textarea {
+    width: 100%;
+    font-size: 1rem;
+    padding: 10px 12px;
+    border-radius: 10px;
+    border: 1px solid var(--baseline);
+    background: var(--page);
+    color: var(--text-primary);
+    font-family: inherit;
+  }
+  textarea { resize: vertical; min-height: 90px; }
+  input:focus, select:focus, textarea:focus { outline: 2px solid var(--series-a); outline-offset: 1px; }
+
+  .row2 { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+
+  button {
+    font-family: inherit;
+    font-size: 1rem;
+    font-weight: 600;
+    border: none;
+    border-radius: 12px;
+    padding: 14px 18px;
+    cursor: pointer;
+  }
+  .btn-primary { background: var(--series-a); color: #fff; width: 100%; }
+  .btn-primary:disabled { opacity: 0.5; cursor: not-allowed; }
+  .btn-secondary { background: transparent; color: var(--text-primary); border: 1px solid var(--baseline); width: 100%; }
+  .btn-row { display: flex; gap: 10px; margin-top: 10px; }
+  .btn-row button { flex: 1; }
+  .btn-small { padding: 8px 12px; font-size: 0.85rem; border-radius: 8px; }
+
+  details.advanced { margin-top: 18px; }
+  details.advanced summary { cursor: pointer; color: var(--text-secondary); font-size: 0.85rem; font-weight: 600; }
+  .hint { font-size: 0.78rem; color: var(--text-muted); margin-top: 6px; line-height: 1.4; }
+
+  /* ---- Debate screen ---- */
+  .progress { text-align: center; color: var(--text-secondary); font-size: 0.85rem; margin-bottom: 10px; font-variant-numeric: tabular-nums; }
+  .turn-banner {
+    border-radius: 18px;
+    padding: 22px 16px;
+    text-align: center;
+    color: #fff;
+    margin-bottom: 16px;
+    transition: background-color 0.3s;
+  }
+  .turn-banner.speakerA { background: var(--series-a); }
+  .turn-banner.speakerB { background: var(--series-b); }
+  .turn-banner .name { font-size: 1.6rem; font-weight: 700; }
+  .turn-banner .label { font-size: 0.85rem; opacity: 0.85; text-transform: uppercase; letter-spacing: 0.05em; }
+  .timer { font-size: 3rem; font-weight: 700; text-align: center; margin: 10px 0; font-variant-numeric: tabular-nums; }
+  .timer.warn { color: var(--status-critical); }
+
+  .transcript-box {
+    background: var(--surface-1);
+    border: 1px solid var(--border);
+    border-radius: 14px;
+    padding: 16px;
+    min-height: 120px;
+    max-height: 220px;
+    overflow-y: auto;
+    font-size: 1rem;
+    line-height: 1.5;
+    color: var(--text-primary);
+    white-space: pre-wrap;
+  }
+  .transcript-box .interim { color: var(--text-muted); }
+  .mic-status { display: flex; align-items: center; gap: 8px; font-size: 0.8rem; color: var(--text-secondary); margin: 8px 0 12px; }
+  .mic-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--baseline); }
+  .mic-dot.live { background: var(--status-critical); animation: pulse 1.2s infinite; }
+  @keyframes pulse { 0%,100% { opacity: 1; } 50% { opacity: 0.35; } }
+
+  .banner-note {
+    background: var(--surface-1);
+    border: 1px solid var(--border);
+    border-left: 4px solid var(--status-warn);
+    border-radius: 10px;
+    padding: 12px 14px;
+    font-size: 0.85rem;
+    color: var(--text-secondary);
+    margin-bottom: 16px;
+    line-height: 1.45;
+  }
+
+  /* ---- Results screen ---- */
+  .winner-card { text-align: center; padding: 28px 20px; }
+  .winner-card .trophy { font-size: 2.2rem; }
+  .winner-card .winner-name { font-size: 1.8rem; font-weight: 700; margin: 6px 0 2px; }
+  .winner-card .winner-sub { color: var(--text-secondary); font-size: 0.9rem; }
+  .mode-tag {
+    display: inline-block;
+    font-size: 0.72rem;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+    padding: 3px 9px;
+    border-radius: 999px;
+    background: var(--grid);
+    color: var(--text-secondary);
+    margin-bottom: 10px;
+  }
+
+  .legend { display: flex; gap: 16px; align-items: center; margin-bottom: 14px; font-size: 0.85rem; color: var(--text-secondary); }
+  .legend-item { display: flex; align-items: center; gap: 6px; }
+  .swatch { width: 10px; height: 10px; border-radius: 3px; }
+  .swatch.a { background: var(--series-a); }
+  .swatch.b { background: var(--series-b); }
+
+  .crit-row { margin-bottom: 16px; }
+  .crit-label { font-size: 0.85rem; font-weight: 600; margin-bottom: 6px; color: var(--text-primary); }
+  .bar-line { display: flex; align-items: center; gap: 8px; margin-bottom: 4px; }
+  .bar-track { flex: 1; height: 10px; background: var(--grid); border-radius: 6px; overflow: hidden; }
+  .bar-fill { height: 100%; border-radius: 6px; }
+  .bar-fill.a { background: var(--series-a); }
+  .bar-fill.b { background: var(--series-b); }
+  .bar-val { width: 34px; text-align: right; font-size: 0.8rem; font-variant-numeric: tabular-nums; color: var(--text-secondary); }
+
+  .rationale { font-size: 0.92rem; line-height: 1.6; color: var(--text-primary); white-space: pre-wrap; }
+
+  .transcript-log { font-size: 0.88rem; line-height: 1.6; }
+  .transcript-log .turn { margin-bottom: 10px; padding-left: 10px; border-left: 3px solid var(--baseline); }
+  .transcript-log .turn.a { border-left-color: var(--series-a); }
+  .transcript-log .turn.b { border-left-color: var(--series-b); }
+  .transcript-log .who { font-weight: 700; font-size: 0.78rem; text-transform: uppercase; letter-spacing: 0.03em; color: var(--text-secondary); }
+
+  .spinner { width: 28px; height: 28px; border: 3px solid var(--grid); border-top-color: var(--series-a); border-radius: 50%; margin: 0 auto 12px; animation: spin 0.8s linear infinite; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+
+  .center { text-align: center; }
+  .small-muted { font-size: 0.8rem; color: var(--text-muted); }
+</style>
+</head>
+<body>
+
+<!-- ============= SETUP SCREEN ============= -->
+<div id="screen-setup" class="screen active">
+  <h1>🎙️ Debate Judge</h1>
+  <p class="sub">Set this device down between the two of you. It'll run timed turns, transcribe what's said, and score the debate.</p>
+
+  <div class="card">
+    <label for="topic">Debate topic (optional)</label>
+    <input type="text" id="topic" placeholder="e.g. Should pineapple go on pizza?" />
+
+    <div class="row2">
+      <div>
+        <label for="nameA">Speaker A name</label>
+        <input type="text" id="nameA" placeholder="Alex" />
+      </div>
+      <div>
+        <label for="nameB">Speaker B name</label>
+        <input type="text" id="nameB" placeholder="Sam" />
+      </div>
+    </div>
+
+    <div class="row2">
+      <div>
+        <label for="rounds">Rounds each</label>
+        <select id="rounds">
+          <option value="1">1</option>
+          <option value="2" selected>2</option>
+          <option value="3">3</option>
+          <option value="4">4</option>
+        </select>
+      </div>
+      <div>
+        <label for="turnLen">Seconds per turn</label>
+        <select id="turnLen">
+          <option value="45">45s</option>
+          <option value="60" selected>60s</option>
+          <option value="90">90s</option>
+          <option value="120">2 min</option>
+          <option value="180">3 min</option>
+        </select>
+      </div>
+    </div>
+
+    <details class="advanced">
+      <summary>AI judging (optional) — Anthropic API key</summary>
+      <label for="apiKey">API key</label>
+      <input type="password" id="apiKey" placeholder="sk-ant-..." autocomplete="off" />
+      <div class="hint">
+        Stored only in this browser's local storage, sent directly from your device to Anthropic's API.
+        Without a key, the app falls back to a rules-based scorer (speaking balance, evidence language, filler
+        words) which is a much weaker judge than the AI — it doesn't actually understand who made the better
+        argument.
+      </div>
+    </details>
+
+    <div class="btn-row" style="margin-top:20px;">
+      <button class="btn-primary" id="btnStart">Start Debate</button>
+    </div>
+  </div>
+
+  <div id="setupWarning" class="banner-note" style="display:none;"></div>
+</div>
+
+<!-- ============= DEBATE SCREEN ============= -->
+<div id="screen-debate" class="screen">
+  <div class="progress" id="progressText">Turn 1 of 4</div>
+
+  <div class="turn-banner speakerA" id="turnBanner">
+    <div class="label" id="turnLabel">Speaking now</div>
+    <div class="name" id="turnName">Alex</div>
+  </div>
+
+  <div class="timer" id="timer">01:00</div>
+
+  <div class="mic-status" id="micStatus">
+    <div class="mic-dot" id="micDot"></div>
+    <span id="micStatusText">Listening…</span>
+  </div>
+
+  <div class="transcript-box" id="transcriptBox"></div>
+  <textarea id="manualInput" style="display:none; margin-top:10px;" placeholder="Type what's being said…"></textarea>
+
+  <div class="btn-row">
+    <button class="btn-secondary" id="btnPause">Pause</button>
+    <button class="btn-primary" id="btnNext">End Turn Now</button>
+  </div>
+  <div class="center small-muted" style="margin-top:14px;"><span id="endDebateLink" style="text-decoration:underline; cursor:pointer;">End debate early</span></div>
+</div>
+
+<!-- ============= RESULTS SCREEN ============= -->
+<div id="screen-results" class="screen">
+  <div class="card center" id="judgingState">
+    <div class="spinner"></div>
+    <div>Judging the debate…</div>
+  </div>
+
+  <div id="resultsContent" style="display:none;">
+    <div class="card winner-card">
+      <div class="mode-tag" id="modeTag">Heuristic scoring</div>
+      <div class="trophy">🏆</div>
+      <div class="winner-name" id="winnerName">—</div>
+      <div class="winner-sub" id="winnerSub"></div>
+    </div>
+
+    <div class="card">
+      <h2>Score breakdown</h2>
+      <div class="legend">
+        <div class="legend-item"><div class="swatch a"></div><span id="legendA">Speaker A</span></div>
+        <div class="legend-item"><div class="swatch b"></div><span id="legendB">Speaker B</span></div>
+      </div>
+      <div id="critList"></div>
+    </div>
+
+    <div class="card">
+      <h2>Judge's rationale</h2>
+      <div class="rationale" id="rationale"></div>
+    </div>
+
+    <div class="card">
+      <h2>Full transcript</h2>
+      <div class="transcript-log" id="transcriptLog"></div>
+    </div>
+
+    <button class="btn-primary" id="btnRestart">New Debate</button>
+  </div>
+</div>
+
+<script>
+(function () {
+  "use strict";
+
+  // ---------- State ----------
+  var state = {
+    topic: "",
+    nameA: "Speaker A",
+    nameB: "Speaker B",
+    rounds: 2,
+    turnLen: 60,
+    apiKey: "",
+    turns: [],        // { speaker: 'A'|'B', text: string }
+    turnOrder: [],     // array of 'A'/'B'
+    currentIndex: 0,
+    timeLeft: 0,
+    timerId: null,
+    paused: false,
+    recognition: null,
+    recognizing: false,
+    finalText: "",
+    interimText: "",
+    manualMode: false
+  };
+
+  var SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+
+  // ---------- Elements ----------
+  var el = {};
+  ["screen-setup","screen-debate","screen-results","topic","nameA","nameB","rounds","turnLen",
+   "apiKey","btnStart","setupWarning","progressText","turnBanner","turnLabel","turnName","timer",
+   "micStatus","micDot","micStatusText","transcriptBox","manualInput","btnPause","btnNext",
+   "endDebateLink","judgingState","resultsContent","modeTag","winnerName","winnerSub","legendA",
+   "legendB","critList","rationale","transcriptLog","btnRestart"
+  ].forEach(function (id) { el[id.replace(/-([a-z])/g, function(m,c){return c.toUpperCase();})] = document.getElementById(id); });
+
+  function showScreen(name) {
+    ["screen-setup","screen-debate","screen-results"].forEach(function (id) {
+      document.getElementById(id).classList.toggle("active", id === name);
+    });
+  }
+
+  // ---------- Setup ----------
+  try {
+    var savedKey = localStorage.getItem("debateJudgeApiKey");
+    if (savedKey) el.apiKey.value = savedKey;
+  } catch (e) {}
+
+  if (!SR) {
+    el.setupWarning.style.display = "block";
+    el.setupWarning.textContent = "This browser doesn't support live speech recognition (common on Safari/iOS). The app will fall back to a text box each speaker can type into during their turn.";
+    state.manualMode = true;
+  }
+
+  el.btnStart.addEventListener("click", function () {
+    state.topic = el.topic.value.trim();
+    state.nameA = el.nameA.value.trim() || "Speaker A";
+    state.nameB = el.nameB.value.trim() || "Speaker B";
+    state.rounds = parseInt(el.rounds.value, 10);
+    state.turnLen = parseInt(el.turnLen.value, 10);
+    state.apiKey = el.apiKey.value.trim();
+
+    try {
+      if (state.apiKey) localStorage.setItem("debateJudgeApiKey", state.apiKey);
+    } catch (e) {}
+
+    state.turnOrder = [];
+    for (var r = 0; r < state.rounds; r++) { state.turnOrder.push("A"); state.turnOrder.push("B"); }
+    state.turns = [];
+    state.currentIndex = 0;
+
+    el.legendA.textContent = state.nameA;
+    el.legendB.textContent = state.nameB;
+
+    showScreen("screen-debate");
+    startTurn();
+  });
+
+  // ---------- Debate flow ----------
+  function currentSpeaker() { return state.turnOrder[state.currentIndex]; }
+
+  function startTurn() {
+    var speaker = currentSpeaker();
+    var name = speaker === "A" ? state.nameA : state.nameB;
+
+    el.progressText.textContent = "Turn " + (state.currentIndex + 1) + " of " + state.turnOrder.length;
+    el.turnBanner.className = "turn-banner " + (speaker === "A" ? "speakerA" : "speakerB");
+    el.turnName.textContent = name;
+    el.turnLabel.textContent = "Speaking now";
+
+    state.timeLeft = state.turnLen;
+    state.paused = false;
+    el.btnPause.textContent = "Pause";
+    updateTimerDisplay();
+
+    state.finalText = "";
+    state.interimText = "";
+    el.transcriptBox.textContent = "";
+    el.manualInput.value = "";
+
+    if (state.manualMode) {
+      el.transcriptBox.style.display = "none";
+      el.manualInput.style.display = "block";
+      el.micStatus.style.display = "none";
+    } else {
+      el.transcriptBox.style.display = "block";
+      el.manualInput.style.display = "none";
+      el.micStatus.style.display = "flex";
+      startRecognition();
+    }
+
+    clearInterval(state.timerId);
+    state.timerId = setInterval(tick, 1000);
+  }
+
+  function tick() {
+    if (state.paused) return;
+    state.timeLeft--;
+    updateTimerDisplay();
+    if (state.timeLeft <= 0) {
+      endTurn();
+    }
+  }
+
+  function updateTimerDisplay() {
+    var m = Math.floor(Math.max(state.timeLeft, 0) / 60);
+    var s = Math.max(state.timeLeft, 0) % 60;
+    el.timer.textContent = (m < 10 ? "0" + m : m) + ":" + (s < 10 ? "0" + s : s);
+    el.timer.classList.toggle("warn", state.timeLeft <= 10);
+  }
+
+  function startRecognition() {
+    try {
+      var rec = new SR();
+      rec.continuous = true;
+      rec.interimResults = true;
+      rec.lang = "en-US";
+
+      rec.onresult = function (event) {
+        var interim = "";
+        for (var i = event.resultIndex; i < event.results.length; i++) {
+          var transcriptPiece = event.results[i][0].transcript;
+          if (event.results[i].isFinal) {
+            state.finalText += transcriptPiece + " ";
+          } else {
+            interim += transcriptPiece;
+          }
+        }
+        renderTranscript(interim);
+      };
+
+      rec.onerror = function (e) {
+        el.micStatusText.textContent = "Mic error (" + e.error + ") — you can still type below.";
+        el.micDot.classList.remove("live");
+      };
+
+      rec.onend = function () {
+        state.recognizing = false;
+        el.micDot.classList.remove("live");
+        // auto-restart if the turn is still active (recognizers can stop on their own)
+        if (state.timeLeft > 0 && !state.paused && document.getElementById("screen-debate").classList.contains("active")) {
+          try { rec.start(); state.recognizing = true; el.micDot.classList.add("live"); } catch (e) {}
+        }
+      };
+
+      rec.start();
+      state.recognition = rec;
+      state.recognizing = true;
+      el.micDot.classList.add("live");
+      el.micStatusText.textContent = "Listening…";
+    } catch (e) {
+      state.manualMode = true;
+      el.transcriptBox.style.display = "none";
+      el.manualInput.style.display = "block";
+      el.micStatus.style.display = "none";
+    }
+  }
+
+  function renderTranscript(interim) {
+    el.transcriptBox.innerHTML = escapeHtml(state.finalText) +
+      (interim ? '<span class="interim">' + escapeHtml(interim) + '</span>' : "");
+    el.transcriptBox.scrollTop = el.transcriptBox.scrollHeight;
+  }
+
+  function escapeHtml(str) {
+    var d = document.createElement("div");
+    d.textContent = str;
+    return d.innerHTML;
+  }
+
+  function stopRecognition() {
+    if (state.recognition) {
+      state.recognition.onend = null;
+      try { state.recognition.stop(); } catch (e) {}
+      state.recognition = null;
+    }
+    state.recognizing = false;
+  }
+
+  function endTurn() {
+    clearInterval(state.timerId);
+    stopRecognition();
+
+    var text = state.manualMode ? el.manualInput.value.trim() : state.finalText.trim();
+    state.turns.push({ speaker: currentSpeaker(), text: text });
+
+    state.currentIndex++;
+    if (state.currentIndex >= state.turnOrder.length) {
+      finishDebate();
+    } else {
+      startTurn();
+    }
+  }
+
+  el.btnNext.addEventListener("click", endTurn);
+
+  el.btnPause.addEventListener("click", function () {
+    state.paused = !state.paused;
+    el.btnPause.textContent = state.paused ? "Resume" : "Pause";
+    if (state.paused) {
+      stopRecognition();
+      el.micStatusText.textContent = "Paused";
+    } else if (!state.manualMode) {
+      startRecognition();
+    }
+  });
+
+  el.endDebateLink.addEventListener("click", function () {
+    clearInterval(state.timerId);
+    stopRecognition();
+    var text = state.manualMode ? el.manualInput.value.trim() : state.finalText.trim();
+    if (text) state.turns.push({ speaker: currentSpeaker(), text: text });
+    finishDebate();
+  });
+
+  // ---------- Judging ----------
+  function finishDebate() {
+    showScreen("screen-results");
+    el.judgingState.style.display = "block";
+    el.resultsContent.style.display = "none";
+
+    if (state.apiKey) {
+      judgeWithAI(state.apiKey).then(renderResults).catch(function (err) {
+        console.error("AI judging failed, falling back to heuristic:", err);
+        var result = judgeHeuristically();
+        result.aiError = "AI judging failed (" + (err && err.message ? err.message : "unknown error") + ") — showing rules-based score instead.";
+        renderResults(result);
+      });
+    } else {
+      renderResults(judgeHeuristically());
+    }
+  }
+
+  function buildTranscriptText() {
+    return state.turns.map(function (t, i) {
+      var name = t.speaker === "A" ? state.nameA : state.nameB;
+      return "[Turn " + (i + 1) + " — " + name + "]: " + (t.text || "(no speech captured)");
+    }).join("\n\n");
+  }
+
+  var CRITERIA = ["Argument quality", "Evidence & support", "Rebuttal effectiveness", "Clarity & structure", "Persuasiveness"];
+
+  function judgeWithAI(apiKey) {
+    var transcript = buildTranscriptText();
+    var sys = "You are an impartial, rigorous debate judge. You will be given a debate transcript between two " +
+      "speakers, labeled by name. Evaluate the substance of their arguments only — not identity, not who spoke " +
+      "first. Score each speaker 0-10 on each criterion, pick an overall winner (or 'Tie' if genuinely even), " +
+      "and give a concise, specific rationale (4-6 sentences) citing actual points made. " +
+      "Respond with ONLY valid JSON, no markdown fences, matching exactly this shape:\n" +
+      '{"winner":"<name or Tie>","confidence":"<one short phrase>","scores":{"<CriterionName>":{"a":<0-10>,"b":<0-10>},...},"rationale":"<text>"}\n' +
+      "Criteria keys must be exactly: " + JSON.stringify(CRITERIA);
+
+    var user = "Topic: " + (state.topic || "(not specified)") + "\n" +
+      "Speaker A = " + state.nameA + "\nSpeaker B = " + state.nameB + "\n\nTranscript:\n" + transcript;
+
+    return fetch("https://api.anthropic.com/v1/messages", {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        "x-api-key": apiKey,
+        "anthropic-version": "2023-06-01",
+        "anthropic-dangerous-direct-browser-access": "true"
+      },
+      body: JSON.stringify({
+        model: "claude-sonnet-5",
+        max_tokens: 1200,
+        system: sys,
+        messages: [{ role: "user", content: user }]
+      })
+    }).then(function (res) {
+      if (!res.ok) return res.text().then(function (t) { throw new Error("HTTP " + res.status + ": " + t.slice(0, 200)); });
+      return res.json();
+    }).then(function (data) {
+      var raw = data.content && data.content[0] && data.content[0].text;
+      if (!raw) throw new Error("Empty response from model");
+      var jsonStr = raw.trim().replace(/^```json\s*/i, "").replace(/^```\s*/, "").replace(/```\s*$/, "");
+      var parsed = JSON.parse(jsonStr);
+
+      var scores = CRITERIA.map(function (c) {
+        var pair = parsed.scores && parsed.scores[c] ? parsed.scores[c] : { a: 0, b: 0 };
+        return { label: c, a: Number(pair.a) || 0, b: Number(pair.b) || 0, max: 10 };
+      });
+
+      var winnerName = parsed.winner === state.nameA ? state.nameA
+        : parsed.winner === state.nameB ? state.nameB
+        : "Tie";
+
+      return {
+        mode: "ai",
+        winnerName: winnerName,
+        winnerSub: parsed.confidence || "",
+        scores: scores,
+        rationale: parsed.rationale || ""
+      };
+    });
+  }
+
+  var FILLER_RE = /\b(um+|uh+|like|you know|sort of|kind of|basically|i mean)\b/gi;
+  var EVIDENCE_RE = /\b(because|research|study|studies|data|statistic|percent|%|according to|evidence|example|for instance|source|report|survey|expert)\b/gi;
+
+  function heuristicMetrics(speaker) {
+    var texts = state.turns.filter(function (t) { return t.speaker === speaker; }).map(function (t) { return t.text || ""; });
+    var full = texts.join(" ");
+    var words = full.split(/\s+/).filter(Boolean);
+    var wordCount = words.length;
+    var unique = {};
+    words.forEach(function (w) { unique[w.toLowerCase().replace(/[^a-z0-9']/g, "")] = true; });
+    var uniqueCount = Object.keys(unique).filter(Boolean).length;
+    var vocabRichness = wordCount ? uniqueCount / wordCount : 0;
+    var evidenceHits = (full.match(EVIDENCE_RE) || []).length;
+    var fillerHits = (full.match(FILLER_RE) || []).length;
+    var questionCount = (full.match(/\?/g) || []).length;
+    return { wordCount: wordCount, vocabRichness: vocabRichness, evidenceHits: evidenceHits, fillerHits: fillerHits, questionCount: questionCount };
+  }
+
+  function judgeHeuristically() {
+    var a = heuristicMetrics("A"), b = heuristicMetrics("B");
+    var maxWords = Math.max(a.wordCount, b.wordCount, 1);
+    var maxEvidence = Math.max(a.evidenceHits, b.evidenceHits, 1);
+    var maxQ = Math.max(a.questionCount, b.questionCount, 1);
+    var maxFiller = Math.max(a.fillerHits, b.fillerHits, 1);
+
+    function scoreOf(m) {
+      var wordsScore = (m.wordCount / maxWords) * 10;
+      var vocabScore = m.vocabRichness * 10;
+      var evidenceScore = (m.evidenceHits / maxEvidence) * 10;
+      var engagementScore = (m.questionCount / maxQ) * 10;
+      var fillerScore = 10 - (m.fillerHits / maxFiller) * 10;
+      return {
+        wordsScore: wordsScore, vocabScore: vocabScore, evidenceScore: evidenceScore,
+        engagementScore: engagementScore, fillerScore: fillerScore,
+        composite: wordsScore * 0.2 + vocabScore * 0.2 + evidenceScore * 0.35 + engagementScore * 0.1 + fillerScore * 0.15
+      };
+    }
+
+    var sa = scoreOf(a), sb = scoreOf(b);
+
+    var scores = [
+      { label: "Speaking volume (words)", a: round1(sa.wordsScore), b: round1(sb.wordsScore), max: 10 },
+      { label: "Vocabulary richness", a: round1(sa.vocabScore), b: round1(sb.vocabScore), max: 10 },
+      { label: "Evidence language", a: round1(sa.evidenceScore), b: round1(sb.evidenceScore), max: 10 },
+      { label: "Engagement (questions)", a: round1(sa.engagementScore), b: round1(sb.engagementScore), max: 10 },
+      { label: "Fluency (fewer fillers)", a: round1(sa.fillerScore), b: round1(sb.fillerScore), max: 10 }
+    ];
+
+    var winnerName;
+    var diff = sa.composite - sb.composite;
+    if (Math.abs(diff) < 0.4) winnerName = "Tie";
+    else winnerName = diff > 0 ? state.nameA : state.nameB;
+
+    var rationale = "This is a rules-based estimate, not a true argument judge — it can't tell whether a point " +
+      "was actually correct or persuasive. It measured: total words spoken, vocabulary variety, use of " +
+      "evidence-signaling language (\"because\", \"research\", \"for example\", statistics), rhetorical " +
+      "questions posed to the opponent, and filler-word frequency (\"um\", \"like\", \"you know\").\n\n" +
+      state.nameA + ": " + a.wordCount + " words, " + a.evidenceHits + " evidence markers, " + a.fillerHits + " filler words.\n" +
+      state.nameB + ": " + b.wordCount + " words, " + b.evidenceHits + " evidence markers, " + b.fillerHits + " filler words.\n\n" +
+      "For a real judgment of who argued better, add an Anthropic API key in setup so the AI can read and " +
+      "evaluate the actual content of the transcript.";
+
+    return {
+      mode: "heuristic",
+      winnerName: winnerName,
+      winnerSub: winnerName === "Tie" ? "Too close to call by these metrics" : "By speaking-pattern metrics only",
+      scores: scores,
+      rationale: rationale
+    };
+  }
+
+  function round1(n) { return Math.round(n * 10) / 10; }
+
+  function renderResults(result) {
+    el.judgingState.style.display = "none";
+    el.resultsContent.style.display = "block";
+
+    el.modeTag.textContent = result.mode === "ai" ? "AI judged" : "Heuristic scoring";
+    el.winnerName.textContent = result.winnerName === "Tie" ? "It's a tie" : result.winnerName + " wins";
+    el.winnerSub.textContent = result.winnerSub || "";
+
+    el.critList.innerHTML = "";
+    result.scores.forEach(function (row) {
+      var wrap = document.createElement("div");
+      wrap.className = "crit-row";
+
+      var label = document.createElement("div");
+      label.className = "crit-label";
+      label.textContent = row.label;
+      wrap.appendChild(label);
+
+      wrap.appendChild(barLine(row.a, row.max, "a"));
+      wrap.appendChild(barLine(row.b, row.max, "b"));
+
+      el.critList.appendChild(wrap);
+    });
+
+    var rationaleText = result.rationale || "";
+    if (result.aiError) rationaleText = result.aiError + "\n\n" + rationaleText;
+    el.rationale.textContent = rationaleText;
+
+    el.transcriptLog.innerHTML = "";
+    state.turns.forEach(function (t, i) {
+      var div = document.createElement("div");
+      div.className = "turn " + t.speaker.toLowerCase();
+      var name = t.speaker === "A" ? state.nameA : state.nameB;
+      div.innerHTML = '<div class="who">Turn ' + (i + 1) + " — " + escapeHtml(name) + '</div><div>' +
+        escapeHtml(t.text || "(no speech captured)") + "</div>";
+      el.transcriptLog.appendChild(div);
+    });
+  }
+
+  function barLine(value, max, cls) {
+    var line = document.createElement("div");
+    line.className = "bar-line";
+
+    var track = document.createElement("div");
+    track.className = "bar-track";
+    var fill = document.createElement("div");
+    fill.className = "bar-fill " + cls;
+    fill.style.width = Math.max(0, Math.min(100, (value / max) * 100)) + "%";
+    track.appendChild(fill);
+
+    var val = document.createElement("div");
+    val.className = "bar-val";
+    val.textContent = value;
+
+    line.appendChild(track);
+    line.appendChild(val);
+    return line;
+  }
+
+  el.btnRestart.addEventListener("click", function () {
+    state.turns = [];
+    state.currentIndex = 0;
+    showScreen("screen-setup");
+  });
+
+})();
+</script>
+</body>
+</html>
